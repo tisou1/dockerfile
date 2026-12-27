@@ -109,6 +109,32 @@ mise install
 
 核心原则：**环境改动写进 Dockerfile（可复现），代码和数据用挂载保留在宿主机，容器本身可以随时删除重建。**
 
+### 镜像和容器的关系：什么时候需要重建？
+
+不用每次使用 Dockerfile 都重新创建容器，分两层看：
+
+| 层级 | 什么时候需要重新做 |
+|---|---|
+| **Dockerfile → 镜像** | 只有修改了 Dockerfile 才需要重新 `docker build`；平时直接复用已有镜像 |
+| **镜像 → 容器** | 只有想用新镜像或旧容器被删了才需要重新创建 |
+
+两种用法的区别：
+
+- **`docker run --rm -it ... devbox zsh`**：每次执行都会创建一个新容器（退出后自动删除），但**不会重新构建镜像**，直接复用 `devbox:latest`，启动很快。容器里的临时改动（如手动 `apt install` 的工具）不会保留。
+- **常驻命名容器**：第一次用 `docker run -d --name devbox ...` 创建，之后一直用 `docker start devbox` / `docker exec -it devbox zsh` 进入，**不会每次新建容器**。容器里的临时改动、shell 历史和正在运行的服务在停止/重启后依然保留，直到容器被 `docker rm` 删除。
+
+只有改了 Dockerfile 时才需要：
+
+```bash
+docker build -t devbox .
+docker rm -f devbox   # 旧容器基于旧镜像，需要删掉
+docker run -d --name devbox -v "$PWD":/workspace devbox
+```
+
+注意：`docker build` 更新镜像**不会自动影响已存在的容器**，所以必须重建容器才能用上新镜像。
+
+总结：**Dockerfile 只在 build 时用一次；一次性 `run --rm` 模式每次新建容器，常驻容器可以一直复用。**
+
 如果使用 VS Code，第 2、4 步可以用 Dev Containers 的 **Reopen in Container** 代替，详见下一节。
 
 ## 使用 VS Code Dev Container
