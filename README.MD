@@ -48,7 +48,7 @@ docker run --rm -it -v "$PWD":/workspace devbox zsh
 docker run --rm -it devbox zsh
 ```
 
-想直接指定工作目录可以加 `-w`：
+想显式指定工作目录可以加 `-w`（可选：Dockerfile 已设置 `WORKDIR /workspace`，其实可以省略）：
 
 ```bash
 docker run --rm -it -v "$PWD":/workspace -w /workspace devbox zsh
