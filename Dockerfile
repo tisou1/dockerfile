@@ -1,49 +1,81 @@
-FROM ubuntu
+# 个人开发环境镜像：Ubuntu 24.04 + zsh/oh-my-zsh + mise（统一管理 Node/Go/Rust）
+#
+# 构建：
+#   docker build -t devbox .
+# 交互使用：
+#   docker run --rm -it devbox zsh
+# 后台常驻后进入：
+#   docker run -d --name devbox devbox
+#   docker exec -it devbox zsh
 
-ENV PASSWD="siry"
-# 修改root密码为siry
-RUN echo "root:${PASSWD}" | chpasswd \
-    #  可以考虑用替换阿里源  这里@起到分隔符的作用
-    && sed -i 's@archive.ubuntu.com@mirrors.aliyun.com@g' /etc/apt/sources.list \
-    && sed -i 's@security.ubuntu.com@mirrors.aliyun.com@g' /etc/apt/sources.list \
-    # 更新软件包表
-    && apt update \
-    # 安装vim, ubuntu镜像中不带, -y会自动确认所有提示,免得要手动输入yes
-    && apt install vim -y \
-    # 安装git
-    && apt install -y git  \
-    # 安装zsh
-    && apt install -y zsh \
-    && apt install -y curl \
-    # 安装oh-my-zsh
-    && sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" \
-    # 安装zsh插件 高亮
-    && git clone https://github.com/zsh-users/zsh-syntax-highlighting.git ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zsh-syntax-highlighting \
-    # 建议
-    && git clone https://github.com/zsh-users/zsh-autosuggestions ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zsh-autosuggestions \
-    # 添加插件进.zshrc文件  这里/起到分隔符的作用
-    && sed -i 's/plugins=(git)/plugins=(git zsh-syntax-highlighting zsh-autosuggestions)/' ~/.zshrc \
-    # 安装fnm之前安装unzip, == 有时候可能安装不上吧
-    && apt install -y unzip \
-    # 安装fnm
-    && curl -fsSL https://fnm.vercel.app/install | bash \
-    &&  echo 'export PATH="/root/.local/share/fnm:$PATH"' >> /root/.zshrc \
-    &&  echo 'eval "`fnm env`"' >> /root/.zshrc \
-    # 安装nvm
-    # && curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.3/install.sh | bash \
-    # 写入到zsh配置文件, 默认是写到了bash的配置文件中
-    # && echo 'export NVM_DIR="$HOME/.nvm" \n\
-    #     [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  \n\
-    #     [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"' >> ~/.zshrc \
-    # 安装rust环境
-    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
-    # 安装golang环境
-    && apt install -y golang-go \
-    # 安装brew
-    && /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" \
-    # 安装之后需要写入环境变量
-    && (echo; echo 'eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"') >> /root/.zshrc \
-    && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)" 
-# 启动容器时默认执行 Zsh shell
-CMD ["zsh"]
+FROM ubuntu:24.04
 
+# 非交互模式：apt-get 安装过程中不弹出确认提示
+ARG DEBIAN_FRONTEND=noninteractive
+
+# 让 RUN 中的管道错误也能中断构建（例如 curl 失败时不会静默继续）
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ENV LANG=C.UTF-8
+
+# （可选）换阿里云镜像源。
+# 注意：Ubuntu 24.04 起 apt 源改为 deb822 格式，配置在
+# /etc/apt/sources.list.d/ubuntu.sources，而不是 /etc/apt/sources.list。
+# 如果构建环境在海外，直接删掉这一段即可。
+RUN sed -i \
+      -e 's#http://archive.ubuntu.com/ubuntu/#https://mirrors.aliyun.com/ubuntu/#g' \
+      -e 's#http://security.ubuntu.com/ubuntu/#https://mirrors.aliyun.com/ubuntu/#g' \
+      /etc/apt/sources.list.d/ubuntu.sources
+
+# 1) 系统基础依赖
+#    ca-certificates/curl：下载安装脚本和工具
+#    git/unzip/xz-utils：拉取仓库、解压 Node 等工具链压缩包
+#    zsh/vim：默认 shell 和编辑器
+#    build-essential：编译 Rust、原生 Node 模块等
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      git \
+      zsh \
+      vim \
+      unzip \
+      xz-utils \
+      build-essential \
+ && rm -rf /var/lib/apt/lists/*
+
+# 2) 安装 mise，用它统一管理 Node / Go / Rust 版本
+#    如需固定 mise 版本保证构建可复现，可改为：
+#    curl -fsSL https://mise.run | MISE_VERSION=v2025.x.x sh
+RUN curl -fsSL https://mise.run | sh
+
+# mise 本体和 shims 加入 PATH：
+# - ~/.local/bin 是 mise 本体
+# - ~/.local/share/mise/shims 让非交互命令（如 docker exec devbox node -v）也能找到工具
+ENV PATH="/root/.local/bin:/root/.local/share/mise/shims:${PATH}"
+
+# 3) 安装 oh-my-zsh 和常用插件
+#    直接 git clone 代替官方 curl | sh 安装脚本，避免非交互环境下 chsh 报错
+RUN git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh.git /root/.oh-my-zsh \
+ && cp /root/.oh-my-zsh/templates/zshrc.zsh-template /root/.zshrc \
+ && git clone --depth 1 https://github.com/zsh-users/zsh-syntax-highlighting.git \
+      /root/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting \
+ && git clone --depth 1 https://github.com/zsh-users/zsh-autosuggestions.git \
+      /root/.oh-my-zsh/custom/plugins/zsh-autosuggestions \
+ && sed -i 's/^plugins=(git)/plugins=(git zsh-syntax-highlighting zsh-autosuggestions)/' /root/.zshrc
+
+# 4) 用 mise 安装全局工具链
+#    想固定版本时把 lts/latest/stable 换成具体版本号，例如：
+#    node@22  go@1.24  rust@1.84
+RUN mise use --global node@lts \
+ && mise use --global go@latest \
+ && mise use --global rust@stable
+
+# 5) 让交互式 zsh 启用 mise（进入项目时自动识别 .mise.toml 并切换版本）
+RUN printf '\n# mise\neval "$(mise activate zsh)"\n' >> /root/.zshrc
+
+WORKDIR /workspace
+
+# 容器默认保持运行，方便 docker start / docker exec；
+# 需要交互 shell 时用 docker run --rm -it devbox zsh 覆盖此命令
+CMD ["sleep", "infinity"]
