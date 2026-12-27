@@ -1,4 +1,4 @@
-# 个人开发环境镜像：Ubuntu 24.04 + zsh/oh-my-zsh + mise（统一管理 Node/Go/Rust）
+# 个人开发环境镜像：Ubuntu 24.04 + zsh/oh-my-zsh + mise（管理 Node/Go/Rust）+ pnpm 官方脚本
 #
 # 构建：
 #   docker build -t devbox .
@@ -79,11 +79,17 @@ RUN mise use --global node@lts \
  && mise use --global go@latest \
  && mise use --global rust@stable
 
-# 5) Cargo 依赖也走 rsproxy 稀疏索引（海外环境可删除 /root/.cargo/config.toml）
+# 5) 用 pnpm 官方安装脚本安装 pnpm（不由 mise 管理）
+#    脚本会把 pnpm 装到 /root/.local/share/pnpm/bin
+RUN curl -fsSL https://get.pnpm.io/install.sh | sh -
+ENV PNPM_HOME="/root/.local/share/pnpm"
+ENV PATH="/root/.local/share/pnpm/bin:${PATH}"
+
+# 6) Cargo 依赖也走 rsproxy 稀疏索引（海外环境可删除 /root/.cargo/config.toml）
 RUN mkdir -p /root/.cargo \
  && printf '[source.crates-io]\nreplace-with = "rsproxy-sparse"\n\n[source.rsproxy-sparse]\nregistry = "https://rsproxy.cn/index/"\n\n[net]\ngit-fetch-with-cli = true\n' > /root/.cargo/config.toml
 
-# 6) 让交互式 zsh 启用 mise（进入项目时自动识别 .mise.toml 并切换版本）
+# 7) 让交互式 zsh 启用 mise（进入项目时自动识别 .mise.toml 并切换版本）
 RUN printf '\n# mise\neval "$(mise activate zsh)"\n' >> /root/.zshrc
 
 WORKDIR /workspace

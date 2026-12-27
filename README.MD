@@ -10,6 +10,9 @@
 - 构建时国内网络加速：apt 使用阿里云源，Rust 工具链和 Cargo 依赖走 rsproxy 镜像（海外环境可移除）
 - mise：统一管理 Node.js、Go、Rust 的安装与版本切换
   - 全局默认版本：Node LTS、Go latest、Rust stable（可在 Dockerfile 中固定版本）
+- pnpm：通过 [官方安装脚本](https://get.pnpm.io/install.sh) 安装，不由 mise 管理
+  - 需要时可以在容器内用 `npm install -g pnpm` 或 `pnpm self-update` 更新
+  - 未预装 bun，需要时可在容器内执行 `mise use -g bun@latest`（国内下载可能较慢）
 
 ## 目录结构
 
