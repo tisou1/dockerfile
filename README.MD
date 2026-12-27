@@ -7,6 +7,7 @@
 - Ubuntu 24.04（apt 源已替换为阿里云镜像，可按需删除该步骤）
 - zsh + oh-my-zsh，自带 `zsh-syntax-highlighting`、`zsh-autosuggestions` 插件
 - vim、git、curl、unzip、xz-utils、build-essential
+- 构建时国内网络加速：apt 使用阿里云源，Rust 工具链和 Cargo 依赖走 rsproxy 镜像（海外环境可移除）
 - mise：统一管理 Node.js、Go、Rust 的安装与版本切换
   - 全局默认版本：Node LTS、Go latest、Rust stable（可在 Dockerfile 中固定版本）
 
@@ -96,5 +97,5 @@ devcontainer exec --workspace-folder . zsh
 
 - **固定工具版本**：修改 Dockerfile 中的 `node@lts` / `go@latest` / `rust@stable`
 - **固定 mise 版本**：修改 mise 安装命令，加上 `MISE_VERSION=v2025.x.x`
-- **取消阿里云源**：删除 Dockerfile 中替换 `ubuntu.sources` 的 `RUN` 段
+- **取消阿里云源**：删除 Dockerfile 中替换 `ubuntu.sources` 的 `RUN` 段；海外环境也可以删除 Rust 的 `RUSTUP_DIST_SERVER` / `RUSTUP_UPDATE_ROOT` 和 `/root/.cargo/config.toml` 配置
 - **非 root 用户**：当前默认 root，如需普通用户可在 Dockerfile 中创建用户并调整 `ENV PATH` 与 `.zshrc` 路径

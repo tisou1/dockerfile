@@ -22,9 +22,10 @@ ENV LANG=C.UTF-8
 # 注意：Ubuntu 24.04 起 apt 源改为 deb822 格式，配置在
 # /etc/apt/sources.list.d/ubuntu.sources，而不是 /etc/apt/sources.list。
 # 如果构建环境在海外，直接删掉这一段即可。
+# 用 http 而不是 https：基础镜像里还没有 ca-certificates，https 会校验失败
 RUN sed -i \
-      -e 's#http://archive.ubuntu.com/ubuntu/#https://mirrors.aliyun.com/ubuntu/#g' \
-      -e 's#http://security.ubuntu.com/ubuntu/#https://mirrors.aliyun.com/ubuntu/#g' \
+      -e 's#http://archive.ubuntu.com/ubuntu/#http://mirrors.aliyun.com/ubuntu/#g' \
+      -e 's#http://security.ubuntu.com/ubuntu/#http://mirrors.aliyun.com/ubuntu/#g' \
       /etc/apt/sources.list.d/ubuntu.sources
 
 # 1) 系统基础依赖
@@ -67,11 +68,22 @@ RUN git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh.git /root/.oh-my-zsh 
 # 4) 用 mise 安装全局工具链
 #    想固定版本时把 lts/latest/stable 换成具体版本号，例如：
 #    node@22  go@1.24  rust@1.84
+#
+#    Rust 工具链改走 rsproxy 国内镜像：static.rust-lang.org 直连极慢/超时。
+#    海外环境可通过 --build-arg 覆盖，或删除下面 ARG/ENV 并使用官方源。
+ARG RUSTUP_DIST_SERVER=https://rsproxy.cn
+ARG RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup
+ENV RUSTUP_DIST_SERVER=${RUSTUP_DIST_SERVER} \
+    RUSTUP_UPDATE_ROOT=${RUSTUP_UPDATE_ROOT}
 RUN mise use --global node@lts \
  && mise use --global go@latest \
  && mise use --global rust@stable
 
-# 5) 让交互式 zsh 启用 mise（进入项目时自动识别 .mise.toml 并切换版本）
+# 5) Cargo 依赖也走 rsproxy 稀疏索引（海外环境可删除 /root/.cargo/config.toml）
+RUN mkdir -p /root/.cargo \
+ && printf '[source.crates-io]\nreplace-with = "rsproxy-sparse"\n\n[source.rsproxy-sparse]\nregistry = "https://rsproxy.cn/index/"\n\n[net]\ngit-fetch-with-cli = true\n' > /root/.cargo/config.toml
+
+# 6) 让交互式 zsh 启用 mise（进入项目时自动识别 .mise.toml 并切换版本）
 RUN printf '\n# mise\neval "$(mise activate zsh)"\n' >> /root/.zshrc
 
 WORKDIR /workspace
