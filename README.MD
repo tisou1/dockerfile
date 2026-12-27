@@ -31,12 +31,28 @@ docker build -t devbox .
 
 ### 交互式启动（推荐）
 
+在当前项目目录下执行：
+
 ```bash
 docker run --rm -it -v "$PWD":/workspace devbox zsh
 ```
 
-- `-v "$PWD":/workspace` 把当前目录挂载进容器
-- 末尾的 `zsh` 覆盖默认的 `sleep infinity`，直接进入 zsh
+- `-it`：交互式终端，进入 zsh 必须带
+- `--rm`：退出后自动删除容器（镜像和挂载的代码不受影响）
+- `-v "$PWD":/workspace`：把当前目录挂载进容器的 `/workspace`，按需加，不加也能开 shell
+- 末尾的 `zsh`：覆盖默认的 `sleep infinity`，直接进入交互式 zsh
+
+不想挂载目录，只要一个临时环境：
+
+```bash
+docker run --rm -it devbox zsh
+```
+
+想直接指定工作目录可以加 `-w`：
+
+```bash
+docker run --rm -it -v "$PWD":/workspace -w /workspace devbox zsh
+```
 
 ### 后台常驻 + 进入容器
 
@@ -63,6 +79,37 @@ mise use node@22 go@1.24 rust@1.84
 # 按 .mise.toml 安装项目所需版本
 mise install
 ```
+
+## 个人开发环境常规使用流程
+
+用 Dockerfile 做个人开发环境，通常按下面的循环来用：
+
+1. **构建镜像**（第一次，或改过 Dockerfile 之后）
+   ```bash
+   docker build -t devbox .
+   ```
+2. **启动开发容器**
+   - 日常推荐一次性交互模式：`docker run --rm -it -v "$PWD":/workspace devbox zsh`
+   - 需要长期运行/多个终端：`docker run -d --name devbox -v "$PWD":/workspace devbox`，之后用 `docker exec -it devbox zsh` 进入
+3. **在容器里开发**
+   - 代码放在 `/workspace`（挂载自宿主机），用编辑器或命令行修改
+   - 项目有 `.mise.toml` 时执行 `mise install`；需要临时装工具可以用 `apt` / `mise` / `cargo` 等
+   - 装完即用，但注意：容器内新装的工具不会自动保留到下次新建的容器
+4. **退出与再次进入**
+   - 一次性容器：`exit` 后容器自动删除，代码仍在宿主机，下次重新 `docker run`
+   - 常驻容器：`exit` 只是退出 shell，之后 `docker start devbox` + `docker exec -it devbox zsh`
+5. **修改环境后更新镜像**
+   - 改 Dockerfile → 重新 `docker build -t devbox .`
+   - 旧容器不会自动切换新镜像，需要 `docker rm -f devbox` 后用新镜像重建
+6. **清理**
+   ```bash
+   docker rm -f devbox      # 删除常驻容器
+   docker image rm devbox   # 删除镜像
+   ```
+
+核心原则：**环境改动写进 Dockerfile（可复现），代码和数据用挂载保留在宿主机，容器本身可以随时删除重建。**
+
+如果使用 VS Code，第 2、4 步可以用 Dev Containers 的 **Reopen in Container** 代替，详见下一节。
 
 ## 使用 VS Code Dev Container
 
