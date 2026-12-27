@@ -23,49 +23,91 @@
 
 ## 使用 Docker CLI
 
+> 约定：下面用 `devbox` 表示**镜像名**，用 `dev1` 表示**容器名**，方便区分。
+
 ### 构建镜像
 
 ```bash
 docker build -t devbox .
 ```
 
-### 交互式启动（推荐）
+### 参数速查
 
-在当前项目目录下执行：
+| 参数 | 含义 |
+|---|---|
+| `-d` | 后台运行容器（detached），不占用当前终端；通常不和 `-it` 一起用 |
+| `-it` | `-i` 保持标准输入 + `-t` 分配伪终端，进入交互式 shell 必须带 |
+| `--name dev1` | 给容器起名字，后续 `start` / `exec` / `stop` / `rm` 都用这个名字 |
+| `--rm` | 容器退出后自动删除容器（不影响镜像和挂载的宿主机代码） |
+| `-v "$PWD":/workspace` | 把宿主机当前目录挂载到容器的 `/workspace` |
+| `-w /workspace` | 指定容器工作目录；可选，Dockerfile 已有 `WORKDIR /workspace` |
+| 末尾的 `zsh` | 覆盖镜像默认的 `CMD ["sleep","infinity"]`，让主进程变成 zsh |
+| 不写 `zsh` | 使用默认 `sleep infinity`，容器常驻运行 |
+
+`docker start` 常用参数：
+
+| 参数 | 含义 |
+|---|---|
+| `-a` / `--attach` | 附着到容器输出，能看到输出并等待进程结束 |
+| `-i` / `--interactive` | 保持标准输入连接，可以输入内容 |
+| `-ai` | 两个一起用：启动并进入可交互终端（主进程是 zsh 的容器必须这样启动） |
+
+### 首次启动：加不加 `-d` 的区别
+
+#### 方式一：启动后直接进入 zsh（不加 `-d`）
+
+```bash
+docker run -it --name dev1 -v "$PWD":/workspace devbox zsh
+```
+
+- 前台运行，启动后直接进入交互式 zsh
+- 没有 `--rm`：输入 `exit` 退出 zsh 后，容器主进程结束，容器会**停止但保留**（`docker ps -a` 可见），之后还能再次启动
+- 如果想退出终端但让容器继续运行：按 `Ctrl+P` 再按 `Ctrl+Q` 脱离
+- 想用完即删就加上 `--rm`：
 
 ```bash
 docker run --rm -it -v "$PWD":/workspace devbox zsh
 ```
 
-- `-it`：交互式终端，进入 zsh 必须带
-- `--rm`：退出后自动删除容器（镜像和挂载的代码不受影响）
-- `-v "$PWD":/workspace`：把当前目录挂载进容器的 `/workspace`，按需加，不加也能开 shell
-- 末尾的 `zsh`：覆盖默认的 `sleep infinity`，直接进入交互式 zsh
-
-不想挂载目录，只要一个临时环境：
+#### 方式二：后台常驻，之后需要时再进入（加 `-d`）
 
 ```bash
-docker run --rm -it devbox zsh
+docker run -d --name dev1 -v "$PWD":/workspace devbox
 ```
 
-想显式指定工作目录可以加 `-w`（可选：Dockerfile 已设置 `WORKDIR /workspace`，其实可以省略）：
+- `-d`：容器在后台运行，命令立即返回当前终端
+- 末尾没有 `zsh`，容器执行默认的 `CMD ["sleep","infinity"]` 持续常驻
+- 要进入容器时再执行：
 
 ```bash
-docker run --rm -it -v "$PWD":/workspace -w /workspace devbox zsh
+docker exec -it dev1 zsh
 ```
 
-### 后台常驻 + 进入容器
+- `exit` 只退出这次 `exec` 打开的 shell，容器继续在后台运行
+
+### 再次启动与日常操作
+
+假设容器名为 `dev1`：
 
 ```bash
-# 启动一个常驻容器
-docker run -d --name devbox -v "$PWD":/workspace devbox
+docker ps                        # 查看正在运行的容器
+docker ps -a                     # 查看所有容器（包括已停止的）
 
-# 进入容器（交互式 zsh）
-docker exec -it devbox zsh
+# 容器已停止，且是方式一创建的（主进程是 zsh）
+docker start -ai dev1            # 启动并直接重新进入 zsh
 
-# 容器停止后重新启动
-docker start devbox
+# 容器已停止，且是方式二创建的（主进程是 sleep infinity）
+docker start dev1                # 后台重新启动
+docker exec -it dev1 zsh         # 再进入 zsh
+
+# 容器正在运行
+docker exec -it dev1 zsh         # 新开一个进入 zsh 的终端（可多开）
+
+docker stop dev1                 # 停止容器
+docker rm -f dev1                # 强制停止并删除容器
 ```
+
+> 注意：对方式一（主进程是 zsh）的容器执行 `docker start dev1` 通常没用：没有终端连接，zsh 启动后会立刻退出；这种情况要用 `docker start -ai dev1`。
 
 ### 在容器内使用 mise
 
@@ -79,7 +121,6 @@ mise use node@22 go@1.24 rust@1.84
 # 按 .mise.toml 安装项目所需版本
 mise install
 ```
-
 ## 个人开发环境常规使用流程
 
 用 Dockerfile 做个人开发环境，通常按下面的循环来用：
@@ -88,22 +129,24 @@ mise install
    ```bash
    docker build -t devbox .
    ```
-2. **启动开发容器**
-   - 日常推荐一次性交互模式：`docker run --rm -it -v "$PWD":/workspace devbox zsh`
-   - 需要长期运行/多个终端：`docker run -d --name devbox -v "$PWD":/workspace devbox`，之后用 `docker exec -it devbox zsh` 进入
+2. **启动开发容器**（按需求选一种）
+   - 临时用一次、退出即删：`docker run --rm -it -v "$PWD":/workspace devbox zsh`
+   - 首次启动就直接进入、退出后保留容器：`docker run -it --name dev1 -v "$PWD":/workspace devbox zsh`
+   - 后台常驻：`docker run -d --name dev1 -v "$PWD":/workspace devbox`，之后用 `docker exec -it dev1 zsh` 进入
 3. **在容器里开发**
    - 代码放在 `/workspace`（挂载自宿主机），用编辑器或命令行修改
    - 项目有 `.mise.toml` 时执行 `mise install`；需要临时装工具可以用 `apt` / `mise` / `cargo` 等
    - 装完即用，但注意：容器内新装的工具不会自动保留到下次新建的容器
 4. **退出与再次进入**
-   - 一次性容器：`exit` 后容器自动删除，代码仍在宿主机，下次重新 `docker run`
-   - 常驻容器：`exit` 只是退出 shell，之后 `docker start devbox` + `docker exec -it devbox zsh`
+   - 一次性容器（`--rm`）：`exit` 后自动删除，代码仍在宿主机，下次重新 `docker run`
+   - 直接进入的容器（主进程是 zsh）：`exit` 后容器停止但保留，用 `docker start -ai dev1` 重新进入
+   - `-d` 常驻容器（主进程是 sleep infinity）：`exit` 只退出 shell，容器继续运行；用 `docker exec -it dev1 zsh` 重新进入，若已停止先 `docker start dev1`
 5. **修改环境后更新镜像**
    - 改 Dockerfile → 重新 `docker build -t devbox .`
-   - 旧容器不会自动切换新镜像，需要 `docker rm -f devbox` 后用新镜像重建
+   - 旧容器不会自动切换新镜像，需要 `docker rm -f dev1` 后用新镜像重建
 6. **清理**
    ```bash
-   docker rm -f devbox      # 删除常驻容器
+   docker rm -f dev1        # 删除容器
    docker image rm devbox   # 删除镜像
    ```
 
@@ -121,14 +164,14 @@ mise install
 两种用法的区别：
 
 - **`docker run --rm -it ... devbox zsh`**：每次执行都会创建一个新容器（退出后自动删除），但**不会重新构建镜像**，直接复用 `devbox:latest`，启动很快。容器里的临时改动（如手动 `apt install` 的工具）不会保留。
-- **常驻命名容器**：第一次用 `docker run -d --name devbox ...` 创建，之后一直用 `docker start devbox` / `docker exec -it devbox zsh` 进入，**不会每次新建容器**。容器里的临时改动、shell 历史和正在运行的服务在停止/重启后依然保留，直到容器被 `docker rm` 删除。
+- **常驻命名容器**：第一次用 `docker run -d --name dev1 ...`（或 `docker run -it --name dev1 ... zsh`）创建，之后反复 `docker start` / `docker exec` 进入，**不会每次新建容器**。容器里的临时改动、shell 历史和正在运行的服务在停止/重启后依然保留，直到容器被 `docker rm` 删除。
 
 只有改了 Dockerfile 时才需要：
 
 ```bash
 docker build -t devbox .
-docker rm -f devbox   # 旧容器基于旧镜像，需要删掉
-docker run -d --name devbox -v "$PWD":/workspace devbox
+docker rm -f dev1   # 旧容器基于旧镜像，需要删掉
+docker run -d --name dev1 -v "$PWD":/workspace devbox
 ```
 
 注意：`docker build` 更新镜像**不会自动影响已存在的容器**，所以必须重建容器才能用上新镜像。
